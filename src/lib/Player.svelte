@@ -1,0 +1,538 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import { shuffle, shuffledChoiceOrder, type Quiz } from '$lib/parser';
+	import { renderMath } from '$lib/math';
+	import {
+		correctSound,
+		finishSound,
+		setSound,
+		tapSound,
+		unlockAudio,
+		wrongSound
+	} from '$lib/sound';
+
+	let { quiz, backHref = '/' }: { quiz: Quiz; backHref?: string } = $props();
+
+	const AUTO_ADVANCE_MS = 1100;
+
+	let pool = $state<number[]>([]); // question indices in this round
+	let queue = $state<number[]>([]); // queue[0] is the current question
+	let order = $state<number[]>([]); // display order of current choices
+	let picked = $state<number | null>(null);
+	let missed = $state<number[]>([]); // ever missed this round (unique)
+	let wrongTotal = $state(0);
+	let done = $state(false);
+	let soundOn = $state(true);
+	let advanceTimer: ReturnType<typeof setTimeout> | null = null;
+	let cardKey = $state(0);
+
+	const current = $derived(queue.length ? quiz.questions[queue[0]] : null);
+	const mastered = $derived(pool.length - queue.length);
+	const answered = $derived(picked !== null);
+	const wasRight = $derived(current && picked === current.answer);
+	const isRetry = $derived(queue.length > 0 && missed.includes(queue[0]));
+	const firstTry = $derived(pool.length - missed.length);
+
+	onMount(() => {
+		soundOn = localStorage.getItem('quiz-sound') !== 'off';
+		setSound(soundOn);
+		start(quiz.questions.map((_, i) => i));
+	});
+
+	function start(indices: number[]) {
+		clearTimer();
+		pool = indices;
+		queue = shuffle(indices);
+		missed = [];
+		wrongTotal = 0;
+		done = false;
+		showCurrent();
+	}
+
+	function showCurrent() {
+		picked = null;
+		cardKey++;
+		order = queue.length ? shuffledChoiceOrder(quiz.questions[queue[0]]) : [];
+	}
+
+	function clearTimer() {
+		if (advanceTimer) clearTimeout(advanceTimer);
+		advanceTimer = null;
+	}
+
+	function choose(choice: number) {
+		if (answered || !current) return;
+		unlockAudio();
+		picked = choice;
+		if (choice === current.answer) {
+			correctSound();
+			advanceTimer = setTimeout(next, AUTO_ADVANCE_MS);
+		} else {
+			wrongSound();
+			wrongTotal++;
+			if (!missed.includes(queue[0])) missed = [...missed, queue[0]];
+		}
+	}
+
+	function next() {
+		if (!answered || !current) return;
+		clearTimer();
+		const [head, ...rest] = queue;
+		queue = wasRight ? rest : [...rest, head];
+		if (queue.length === 0) {
+			done = true;
+			finishSound();
+		} else {
+			tapSound();
+			showCurrent();
+		}
+	}
+
+	function toggleSound() {
+		soundOn = !soundOn;
+		setSound(soundOn);
+		localStorage.setItem('quiz-sound', soundOn ? 'on' : 'off');
+		if (soundOn) tapSound();
+	}
+
+	function onKey(e: KeyboardEvent) {
+		if (done || !current) return;
+		if (e.metaKey || e.ctrlKey || e.altKey) return;
+		if (!answered) {
+			let n = -1;
+			if (/^[1-9]$/.test(e.key)) n = Number(e.key) - 1;
+			else if (/^[a-i]$/i.test(e.key)) n = e.key.toLowerCase().charCodeAt(0) - 97;
+			if (n >= 0 && n < order.length) {
+				e.preventDefault();
+				choose(order[n]);
+			}
+		} else if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowRight') {
+			e.preventDefault();
+			next();
+		}
+	}
+
+	function stateOf(choice: number): string {
+		if (!answered || !current) return '';
+		if (choice === current.answer) return 'right';
+		if (choice === picked) return 'wrong';
+		return 'dim';
+	}
+</script>
+
+<svelte:window onkeydown={onKey} />
+
+<div class="player">
+	<header>
+		<a class="back" href={backHref}>‹ {backHref === "/" ? "Quizzes" : "Back"}</a>
+		<h1>{quiz.title}</h1>
+		<button
+			class="icon-btn"
+			onclick={toggleSound}
+			aria-label={soundOn ? 'Mute sounds' : 'Unmute sounds'}
+			title={soundOn ? 'Mute' : 'Unmute'}
+		>
+			{soundOn ? '🔊' : '🔇'}
+		</button>
+	</header>
+
+	<div class="progress" aria-label="{mastered} of {pool.length} done">
+		<div class="bar" style="width: {pool.length ? (mastered / pool.length) * 100 : 0}%"></div>
+	</div>
+	<div class="stats">
+		<span>{mastered} / {pool.length} done</span>
+		{#if !done && queue.length}
+			<span>{queue.length} left{wrongTotal ? ` · ${wrongTotal} missed` : ''}</span>
+		{/if}
+	</div>
+
+	{#if done}
+		<section class="card results">
+			<div class="big">{firstTry === pool.length ? '🎉' : '✓'}</div>
+			<h2>All done!</h2>
+			<p class="score">
+				<strong>{firstTry}</strong> of {pool.length} right on the first try
+				<span class="pct">({Math.round((firstTry / Math.max(pool.length, 1)) * 100)}%)</span>
+			</p>
+
+			{#if missed.length}
+				<h3>Ones to review</h3>
+				<ul class="missed">
+					{#each missed as qi (qi)}
+						{@const q = quiz.questions[qi]}
+						<li>
+							<div class="mq">{@html renderMath(q.question)}</div>
+							<div class="ma">{@html renderMath(q.choices[q.answer])}</div>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+
+			<div class="actions">
+				{#if missed.length}
+					<button class="btn btn-primary" onclick={() => start([...missed])}>
+						Practice the {missed.length} missed
+					</button>
+				{/if}
+				<button
+					class="btn {missed.length ? 'btn-ghost' : 'btn-primary'}"
+					onclick={() => start(quiz.questions.map((_, i) => i))}
+				>
+					Start over
+				</button>
+				<a class="btn btn-ghost" href={backHref}>All quizzes</a>
+			</div>
+		</section>
+	{:else if current}
+		{#key cardKey}
+			<section class="card question-card">
+				{#if isRetry && !answered}
+					<div class="retry-tag">Try again</div>
+				{/if}
+				<div class="question">{@html renderMath(current.question)}</div>
+
+				<div class="choices">
+					{#each order as ci, n (ci)}
+						<button
+							class="choice {stateOf(ci)}"
+							onclick={() => choose(ci)}
+							disabled={answered && ci !== picked && ci !== current.answer}
+							aria-pressed={picked === ci}
+						>
+							<span class="letter">
+								{#if stateOf(ci) === 'right'}✓{:else if stateOf(ci) === 'wrong'}✕{:else}{String.fromCharCode(
+										65 + n
+									)}{/if}
+							</span>
+							<span class="text">{@html renderMath(current.choices[ci])}</span>
+						</button>
+					{/each}
+				</div>
+
+				<div class="feedback" class:show={answered}>
+					{#if answered}
+						{#if wasRight}
+							<span class="msg good">Correct!</span>
+							<button class="btn btn-ghost" onclick={next}>Next ›</button>
+						{:else}
+							<span class="msg bad">Not quite. It'll come back around.</span>
+							<button class="btn btn-primary" onclick={next}>Continue ›</button>
+						{/if}
+					{/if}
+				</div>
+			</section>
+		{/key}
+	{/if}
+</div>
+
+<style>
+	.player {
+		max-width: 820px;
+		margin: 0 auto;
+		padding: 1rem 1.25rem 2.5rem;
+		min-height: 100dvh;
+		display: flex;
+		flex-direction: column;
+	}
+
+	header {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+		margin-bottom: 0.9rem;
+	}
+
+	h1 {
+		flex: 1;
+		font-size: 1.2rem;
+		font-weight: 650;
+		text-align: center;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.icon-btn {
+		width: 48px;
+		height: 48px;
+		border-radius: 12px;
+		font-size: 1.3rem;
+		display: grid;
+		place-items: center;
+	}
+
+	.icon-btn:active {
+		background: rgb(0 0 0 / 0.05);
+	}
+
+	.progress {
+		height: 8px;
+		background: var(--line);
+		border-radius: 99px;
+		overflow: hidden;
+	}
+
+	.bar {
+		height: 100%;
+		background: var(--good);
+		border-radius: 99px;
+		transition: width 0.4s ease;
+	}
+
+	.stats {
+		display: flex;
+		justify-content: space-between;
+		color: var(--muted);
+		font-size: 0.9rem;
+		margin: 0.5rem 0.2rem 1.25rem;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.card {
+		background: var(--card);
+		border-radius: var(--radius);
+		box-shadow: var(--shadow);
+		padding: clamp(1.25rem, 4vw, 2.25rem);
+		animation: rise 0.28s ease-out;
+	}
+
+	@keyframes rise {
+		from {
+			opacity: 0;
+			transform: translateY(10px);
+		}
+	}
+
+	.retry-tag {
+		display: inline-block;
+		background: var(--accent-soft);
+		color: var(--accent);
+		font-size: 0.8rem;
+		font-weight: 650;
+		text-transform: uppercase;
+		letter-spacing: 0.06em;
+		padding: 0.25rem 0.6rem;
+		border-radius: 99px;
+		margin-bottom: 0.8rem;
+	}
+
+	.question {
+		font-size: clamp(1.3rem, 3.2vw, 1.75rem);
+		font-weight: 600;
+		line-height: 1.35;
+		letter-spacing: -0.01em;
+		margin-bottom: 1.5rem;
+	}
+
+	.choices {
+		display: flex;
+		flex-direction: column;
+		gap: 0.7rem;
+	}
+
+	.choice {
+		display: flex;
+		align-items: center;
+		gap: 0.9rem;
+		width: 100%;
+		min-height: 64px;
+		padding: 0.8rem 1rem;
+		text-align: left;
+		background: var(--bg);
+		border: 2px solid transparent;
+		border-radius: 14px;
+		font-size: clamp(1.05rem, 2.4vw, 1.2rem);
+		line-height: 1.3;
+		user-select: none;
+		-webkit-user-select: none;
+		transition:
+			background 0.15s,
+			border-color 0.15s,
+			opacity 0.2s,
+			transform 0.08s;
+	}
+
+	.choice:active:not(:disabled) {
+		transform: scale(0.985);
+		background: var(--accent-soft);
+	}
+
+	@media (hover: hover) {
+		.choice:hover:not(:disabled):not(.right):not(.wrong) {
+			border-color: var(--accent-soft);
+		}
+	}
+
+	.letter {
+		flex-shrink: 0;
+		width: 36px;
+		height: 36px;
+		border-radius: 10px;
+		display: grid;
+		place-items: center;
+		background: var(--card);
+		color: var(--muted);
+		font-weight: 700;
+		font-size: 0.95rem;
+		box-shadow: inset 0 0 0 1.5px var(--line);
+	}
+
+	.text {
+		flex: 1;
+	}
+
+	.text :global(.katex),
+	.question :global(.katex) {
+		font-size: 1.25em;
+	}
+
+	.choice.right {
+		background: var(--good-soft);
+		border-color: var(--good);
+		animation: pop 0.3s ease-out;
+	}
+
+	.choice.right .letter {
+		background: var(--good);
+		color: white;
+		box-shadow: none;
+	}
+
+	.choice.wrong {
+		background: var(--bad-soft);
+		border-color: var(--bad);
+		animation: shake 0.35s ease-out;
+	}
+
+	.choice.wrong .letter {
+		background: var(--bad);
+		color: white;
+		box-shadow: none;
+	}
+
+	.choice.dim,
+	.choice:disabled {
+		opacity: 0.45;
+	}
+
+	.choice.right:disabled,
+	.choice.wrong:disabled {
+		opacity: 1;
+	}
+
+	@keyframes pop {
+		50% {
+			transform: scale(1.02);
+		}
+	}
+
+	@keyframes shake {
+		20%,
+		60% {
+			transform: translateX(-5px);
+		}
+		40%,
+		80% {
+			transform: translateX(5px);
+		}
+	}
+
+	.feedback {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 1rem;
+		min-height: 52px;
+		margin-top: 1.25rem;
+		opacity: 0;
+		transition: opacity 0.2s;
+	}
+
+	.feedback.show {
+		opacity: 1;
+	}
+
+	.msg {
+		font-weight: 650;
+		font-size: 1.1rem;
+	}
+
+	.good {
+		color: var(--good);
+	}
+
+	.bad {
+		color: var(--bad);
+	}
+
+	.results {
+		text-align: center;
+	}
+
+	.big {
+		font-size: 3rem;
+		line-height: 1;
+		margin-bottom: 0.5rem;
+	}
+
+	.results h2 {
+		font-size: 1.8rem;
+		margin-bottom: 0.4rem;
+	}
+
+	.score {
+		font-size: 1.15rem;
+		color: var(--muted);
+	}
+
+	.score strong {
+		color: var(--ink);
+	}
+
+	.pct {
+		white-space: nowrap;
+	}
+
+	.results h3 {
+		margin: 1.75rem 0 0.75rem;
+		font-size: 1rem;
+		text-transform: uppercase;
+		letter-spacing: 0.06em;
+		color: var(--muted);
+	}
+
+	.missed {
+		list-style: none;
+		text-align: left;
+		display: flex;
+		flex-direction: column;
+		gap: 0.6rem;
+	}
+
+	.missed li {
+		background: var(--bg);
+		border-radius: 12px;
+		padding: 0.85rem 1rem;
+	}
+
+	.mq {
+		font-weight: 600;
+		margin-bottom: 0.25rem;
+	}
+
+	.ma {
+		color: var(--good);
+	}
+
+	.ma::before {
+		content: '✓ ';
+	}
+
+	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.7rem;
+		justify-content: center;
+		margin-top: 1.75rem;
+	}
+</style>

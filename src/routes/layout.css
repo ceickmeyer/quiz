@@ -1,0 +1,142 @@
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+	margin: 0;
+	padding: 0;
+}
+
+:root {
+	--bg: #f6f4ef;
+	--card: #ffffff;
+	--ink: #23262f;
+	--muted: #6b6f7b;
+	--line: #e4e0d6;
+	--accent: #4f6bd8;
+	--accent-soft: #e8ecfb;
+	--good: #2f9e6a;
+	--good-soft: #e3f5ec;
+	--bad: #d9604c;
+	--bad-soft: #fbe9e5;
+	--radius: 18px;
+	--shadow: 0 1px 2px rgb(30 30 50 / 0.05), 0 6px 20px rgb(30 30 50 / 0.06);
+	--font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial,
+		sans-serif;
+	color-scheme: light;
+}
+
+html,
+body {
+	background: var(--bg);
+	color: var(--ink);
+	font-family: var(--font);
+	min-height: 100vh;
+	min-height: 100dvh;
+	-webkit-text-size-adjust: 100%;
+	-webkit-tap-highlight-color: transparent;
+}
+
+body {
+	padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+		env(safe-area-inset-left);
+}
+
+button,
+a,
+input,
+textarea {
+	font: inherit;
+	color: inherit;
+	touch-action: manipulation;
+}
+
+button {
+	cursor: pointer;
+	border: none;
+	background: none;
+}
+
+.btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.4rem;
+	min-height: 52px;
+	padding: 0 1.5rem;
+	border-radius: 14px;
+	font-weight: 600;
+	font-size: 1.05rem;
+	text-decoration: none;
+	user-select: none;
+	-webkit-user-select: none;
+	transition:
+		transform 0.08s,
+		background 0.15s,
+		opacity 0.15s;
+}
+
+.btn:active {
+	transform: scale(0.97);
+}
+
+.btn:disabled {
+	opacity: 0.45;
+	pointer-events: none;
+}
+
+.btn-primary {
+	background: var(--accent);
+	color: white;
+}
+
+.btn-ghost {
+	background: var(--card);
+	border: 1.5px solid var(--line);
+}
+
+.btn-danger {
+	background: transparent;
+	color: var(--bad);
+	border: 1.5px solid var(--line);
+}
+
+.page {
+	max-width: 900px;
+	margin: 0 auto;
+	padding: 1.5rem 1.25rem 3rem;
+}
+
+.page-header {
+	display: flex;
+	align-items: center;
+	gap: 1rem;
+	margin-bottom: 1.5rem;
+	flex-wrap: wrap;
+}
+
+.page-header h1 {
+	flex: 1;
+	font-size: 1.9rem;
+	letter-spacing: -0.02em;
+}
+
+.back {
+	color: var(--accent);
+	text-decoration: none;
+	font-weight: 600;
+	min-height: 44px;
+	display: inline-flex;
+	align-items: center;
+}
+
+.katex {
+	font-size: 1.05em;
+}
+
+code {
+	font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+	font-size: 0.9em;
+	background: rgb(0 0 0 / 0.05);
+	padding: 0.05em 0.3em;
+	border-radius: 5px;
+}
