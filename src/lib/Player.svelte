@@ -41,6 +41,7 @@
 	const pending = $derived(pool.length - mastered - toRetry);
 	const isRetry = $derived(queue.length > 0 && missed.includes(queue[0]));
 	const firstTry = $derived(pool.length - missed.length);
+	const pct = $derived(Math.round((firstTry / Math.max(pool.length, 1)) * 100));
 
 	onMount(() => {
 		soundOn = localStorage.getItem('quiz-sound') !== 'off';
@@ -164,12 +165,27 @@
 
 	{#if done}
 		<section class="card results">
-			<div class="big">{firstTry === pool.length ? '🎉' : '✓'}</div>
-			<h2>All done!</h2>
-			<p class="score">
-				<strong>{firstTry}</strong> of {pool.length} right on the first try
-				<span class="pct">({Math.round((firstTry / Math.max(pool.length, 1)) * 100)}%)</span>
-			</p>
+			<h2>
+				{firstTry === pool.length ? 'Perfect! 🎉' : pct >= 80 ? 'Great job!' : 'All done!'}
+			</h2>
+
+			<div class="ring" style="--pct: {pct}">
+				<svg viewBox="0 0 120 120" aria-hidden="true">
+					<circle class="track" cx="60" cy="60" r="52" />
+					<circle class="fill" cx="60" cy="60" r="52" pathLength="100" />
+				</svg>
+				<div class="ring-text">
+					<span class="frac"><strong>{firstTry}</strong>/{pool.length}</span>
+					<span class="pct">{pct}%</span>
+				</div>
+			</div>
+			<p class="score">correct on the first try</p>
+			{#if missed.length}
+				<p class="sub">
+					{missed.length}
+					{missed.length === 1 ? 'question' : 'questions'} needed another try
+				</p>
+			{/if}
 
 			{#if missed.length}
 				<h3>Ones to review</h3>
@@ -518,28 +534,81 @@
 		text-align: center;
 	}
 
-	.big {
-		font-size: 3rem;
-		line-height: 1;
-		margin-bottom: 0.5rem;
-	}
-
 	.results h2 {
 		font-size: 1.8rem;
-		margin-bottom: 0.4rem;
+		margin-bottom: 1.25rem;
 	}
 
-	.score {
-		font-size: 1.15rem;
+	.ring {
+		position: relative;
+		width: 180px;
+		height: 180px;
+		margin: 0 auto 0.75rem;
+	}
+
+	.ring svg {
+		width: 100%;
+		height: 100%;
+		transform: rotate(-90deg);
+	}
+
+	.ring circle {
+		fill: none;
+		stroke-width: 11;
+	}
+
+	.track {
+		stroke: var(--line);
+	}
+
+	.fill {
+		stroke: var(--good);
+		stroke-linecap: round;
+		stroke-dasharray: calc(var(--pct) * 1) 100;
+		animation: sweep 0.9s ease-out;
+	}
+
+	@keyframes sweep {
+		from {
+			stroke-dasharray: 0 100;
+		}
+	}
+
+	.ring-text {
+		position: absolute;
+		inset: 0;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.frac {
+		font-size: 2.6rem;
 		color: var(--muted);
+		line-height: 1;
 	}
 
-	.score strong {
+	.frac strong {
 		color: var(--ink);
 	}
 
-	.pct {
-		white-space: nowrap;
+	.ring-text .pct {
+		margin-top: 0.3rem;
+		font-size: 1rem;
+		font-weight: 650;
+		color: var(--good);
+	}
+
+	.score {
+		font-size: 1.2rem;
+		font-weight: 600;
+	}
+
+	.sub {
+		margin-top: 0.3rem;
+		color: var(--muted);
 	}
 
 	.results h3 {
