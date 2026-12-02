@@ -52,11 +52,11 @@
     - Golgi apparatus
     - Lysosome`;
 
-	function preview() {
+	function preview(ordered: boolean) {
 		if (!parsed?.quiz) return;
 		sessionStorage.setItem('quiz-preview', JSON.stringify(parsed.quiz));
 		sessionStorage.setItem('quiz-preview-back', location.pathname);
-		goto('/preview');
+		goto(ordered ? '/preview?order=1' : '/preview');
 	}
 </script>
 
@@ -118,8 +118,21 @@
 		</div>
 
 		<div class="actions">
-			<button type="button" class="btn btn-ghost" disabled={!parsed?.quiz} onclick={preview}>
-				Try it
+			<button
+				type="button"
+				class="btn btn-ghost"
+				disabled={!parsed?.quiz}
+				onclick={() => preview(false)}
+			>
+				Try shuffled
+			</button>
+			<button
+				type="button"
+				class="btn btn-ghost"
+				disabled={!parsed?.quiz}
+				onclick={() => preview(true)}
+			>
+				Try in order
 			</button>
 			<button type="submit" class="btn btn-primary" disabled={submitting || !parsed?.quiz}>
 				{submitting ? 'Saving…' : submitLabel}
@@ -183,6 +196,7 @@
 
 	.actions {
 		display: flex;
+		flex-wrap: wrap;
 		gap: 0.75rem;
 		justify-content: flex-end;
 	}

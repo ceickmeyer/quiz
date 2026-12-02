@@ -8,4 +8,6 @@
 	<title>{data.quiz.title}</title>
 </svelte:head>
 
-<Player quiz={data.quiz} />
+{#key data.ordered}
+	<Player quiz={data.quiz} ordered={data.ordered} />
+{/key}

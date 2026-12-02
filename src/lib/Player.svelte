@@ -11,7 +11,11 @@
 		wrongSound
 	} from '$lib/sound';
 
-	let { quiz, backHref = '/' }: { quiz: Quiz; backHref?: string } = $props();
+	let {
+		quiz,
+		backHref = '/',
+		ordered = false
+	}: { quiz: Quiz; backHref?: string; ordered?: boolean } = $props();
 
 	const AUTO_ADVANCE_MS = 1100;
 
@@ -20,16 +24,21 @@
 	let order = $state<number[]>([]); // display order of current choices
 	let picked = $state<number | null>(null);
 	let missed = $state<number[]>([]); // ever missed this round (unique)
-	let wrongTotal = $state(0);
 	let done = $state(false);
 	let soundOn = $state(true);
 	let advanceTimer: ReturnType<typeof setTimeout> | null = null;
 	let cardKey = $state(0);
 
 	const current = $derived(queue.length ? quiz.questions[queue[0]] : null);
-	const mastered = $derived(pool.length - queue.length);
 	const answered = $derived(picked !== null);
 	const wasRight = $derived(current && picked === current.answer);
+	// Counted as done the moment it's answered right, so the bar reacts immediately.
+	const mastered = $derived(pool.length - queue.length + (answered && wasRight ? 1 : 0));
+	// Missed and still waiting to come back around.
+	const toRetry = $derived(
+		missed.filter((q) => queue.includes(q) && !(answered && wasRight && q === queue[0])).length
+	);
+	const pending = $derived(pool.length - mastered - toRetry);
 	const isRetry = $derived(queue.length > 0 && missed.includes(queue[0]));
 	const firstTry = $derived(pool.length - missed.length);
 
@@ -42,9 +51,8 @@
 	function start(indices: number[]) {
 		clearTimer();
 		pool = indices;
-		queue = shuffle(indices);
+		queue = ordered ? [...indices].sort((a, b) => a - b) : shuffle(indices);
 		missed = [];
-		wrongTotal = 0;
 		done = false;
 		showCurrent();
 	}
@@ -69,7 +77,6 @@
 			advanceTimer = setTimeout(next, AUTO_ADVANCE_MS);
 		} else {
 			wrongSound();
-			wrongTotal++;
 			if (!missed.includes(queue[0])) missed = [...missed, queue[0]];
 		}
 	}
@@ -136,14 +143,23 @@
 		</button>
 	</header>
 
-	<div class="progress" aria-label="{mastered} of {pool.length} done">
-		<div class="bar" style="width: {pool.length ? (mastered / pool.length) * 100 : 0}%"></div>
+	<div
+		class="progress"
+		class:dense={pool.length > 60}
+		role="img"
+		aria-label="{mastered} done, {toRetry} to retry, {pending} not asked yet"
+	>
+		{#each pool as _, i (i)}
+			<div class="seg {i < mastered ? 'good' : i < mastered + toRetry ? 'bad' : ''}"></div>
+		{/each}
 	</div>
 	<div class="stats">
-		<span>{mastered} / {pool.length} done</span>
-		{#if !done && queue.length}
-			<span>{queue.length} left{wrongTotal ? ` · ${wrongTotal} missed` : ''}</span>
-		{/if}
+		<span class="legend">
+			<span><i class="dot good"></i>{mastered} done</span>
+			{#if toRetry}<span><i class="dot bad"></i>{toRetry} to retry</span>{/if}
+			{#if pending}<span><i class="dot"></i>{pending} not asked</span>{/if}
+		</span>
+		<span>{ordered ? 'In order' : 'Shuffled'}</span>
 	</div>
 
 	{#if done}
@@ -266,17 +282,50 @@
 	}
 
 	.progress {
-		height: 8px;
-		background: var(--line);
+		display: flex;
+		gap: 3px;
+		height: 10px;
 		border-radius: 99px;
 		overflow: hidden;
 	}
 
-	.bar {
-		height: 100%;
+	.progress.dense {
+		gap: 0;
+	}
+
+	.seg {
+		flex: 1;
+		background: var(--line);
+		transition: background-color 0.35s ease;
+	}
+
+	.seg.good,
+	.dot.good {
 		background: var(--good);
-		border-radius: 99px;
-		transition: width 0.4s ease;
+	}
+
+	.seg.bad,
+	.dot.bad {
+		background: var(--bad);
+	}
+
+	.legend {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.4rem 1rem;
+	}
+
+	.legend span {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+	}
+
+	.dot {
+		width: 9px;
+		height: 9px;
+		border-radius: 50%;
+		background: var(--line);
 	}
 
 	.stats {

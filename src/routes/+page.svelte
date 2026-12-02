@@ -28,7 +28,7 @@
 		<ul class="grid">
 			{#each quizzes as quiz (quiz.slug)}
 				<li class="tile">
-					<a class="play" href="/quiz/{quiz.slug}">
+					<div class="info">
 						<span class="title">{quiz.title}</span>
 						<span class="meta">
 							{quiz.count} question{quiz.count === 1 ? '' : 's'} ·
@@ -38,8 +38,11 @@
 								year: 'numeric'
 							})}
 						</span>
-						<span class="start">Start ›</span>
-					</a>
+					</div>
+					<div class="modes">
+						<a class="btn btn-primary" href="/quiz/{quiz.slug}">Shuffled</a>
+						<a class="btn btn-ghost" href="/quiz/{quiz.slug}?order=1">In order</a>
+					</div>
 					<div class="tools">
 						<a class="tool" href="/quiz/{quiz.slug}/edit">Edit</a>
 						<form
@@ -103,19 +106,23 @@
 		overflow: hidden;
 	}
 
-	.play {
+	.info {
 		flex: 1;
 		display: flex;
 		flex-direction: column;
 		gap: 0.35rem;
 		padding: 1.25rem 1.25rem 1rem;
-		text-decoration: none;
-		min-height: 140px;
-		transition: background 0.15s;
 	}
 
-	.play:active {
-		background: var(--accent-soft);
+	.modes {
+		display: flex;
+		gap: 0.6rem;
+		padding: 0 1.25rem 1.25rem;
+	}
+
+	.modes .btn {
+		flex: 1;
+		padding: 0 0.75rem;
 	}
 
 	.title {
@@ -128,13 +135,6 @@
 	.meta {
 		color: var(--muted);
 		font-size: 0.9rem;
-	}
-
-	.start {
-		margin-top: auto;
-		padding-top: 0.75rem;
-		color: var(--accent);
-		font-weight: 650;
 	}
 
 	.tools {

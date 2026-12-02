@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { page } from '$app/state';
 	import Player from '$lib/Player.svelte';
 	import type { Quiz } from '$lib/parser';
 
@@ -18,7 +19,7 @@
 </svelte:head>
 
 {#if quiz}
-	<Player {quiz} backHref={back} />
+	<Player {quiz} backHref={back} ordered={page.url.searchParams.get('order') === '1'} />
 {:else}
 	<div class="page"><a class="back" href="/create">‹ Nothing to preview</a></div>
 {/if}
