@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import Player from '$lib/Player.svelte';
 	import type { Quiz } from '$lib/parser';
+	import { readOptions } from '$lib/options';
 
 	let quiz = $state<Quiz | null>(null);
 	let back = $state('/create');
@@ -19,7 +20,7 @@
 </svelte:head>
 
 {#if quiz}
-	<Player {quiz} backHref={back} ordered={page.url.searchParams.get('order') === '1'} />
+	<Player {quiz} backHref={back} options={readOptions(page.url.searchParams)} />
 {:else}
 	<div class="page"><a class="back" href="/create">‹ Nothing to preview</a></div>
 {/if}

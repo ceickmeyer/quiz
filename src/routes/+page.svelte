@@ -1,8 +1,53 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { enhance } from '$app/forms';
+	import {
+		DEFAULT_OPTIONS,
+		RETRY_PRESETS,
+		optionsQuery,
+		readOptions,
+		type PlayOptions,
+		type RetryPreset
+	} from '$lib/options';
 
 	let { data } = $props();
 	const quizzes = $derived(data.quizzes);
+
+	// Per-quiz play options, remembered on this device.
+	let opts = $state<Record<string, PlayOptions>>({});
+	let openSlug = $state<string | null>(null);
+	let copied = $state<string | null>(null);
+
+	onMount(() => {
+		for (const q of data.quizzes) {
+			const saved = localStorage.getItem(`quiz-opts:${q.slug}`);
+			if (saved) opts[q.slug] = readOptions(new URLSearchParams(saved));
+		}
+	});
+
+	const get = (slug: string) => opts[slug] ?? DEFAULT_OPTIONS;
+	const href = (slug: string) => `/quiz/${slug}${optionsQuery(get(slug))}`;
+
+	function set(slug: string, patch: Partial<PlayOptions>) {
+		opts[slug] = { ...get(slug), ...patch };
+		localStorage.setItem(`quiz-opts:${slug}`, optionsQuery(opts[slug]));
+	}
+
+	async function copyLink(slug: string) {
+		const url = location.origin + href(slug);
+		try {
+			await navigator.clipboard.writeText(url);
+			copied = slug;
+			setTimeout(() => copied === slug && (copied = null), 1600);
+		} catch {
+			prompt('Copy this link:', url);
+		}
+	}
+
+	const presets = Object.entries(RETRY_PRESETS) as [
+		RetryPreset,
+		(typeof RETRY_PRESETS)[RetryPreset]
+	][];
 </script>
 
 <svelte:head>
@@ -27,6 +72,7 @@
 	{:else}
 		<ul class="grid">
 			{#each quizzes as quiz (quiz.slug)}
+				{@const o = get(quiz.slug)}
 				<li class="tile">
 					<div class="info">
 						<span class="title">{quiz.title}</span>
@@ -38,11 +84,52 @@
 								year: 'numeric'
 							})}
 						</span>
+						<span class="meta">
+							{o.ordered ? 'In order' : 'Shuffled'} · {RETRY_PRESETS[o.retry].label} retries
+						</span>
 					</div>
 					<div class="modes">
-						<a class="btn btn-primary" href="/quiz/{quiz.slug}">Shuffled</a>
-						<a class="btn btn-ghost" href="/quiz/{quiz.slug}?order=1">In order</a>
+						<a class="btn btn-primary" href={href(quiz.slug)}>Start</a>
+						<button
+							class="btn btn-ghost settings-btn"
+							class:on={openSlug === quiz.slug}
+							aria-expanded={openSlug === quiz.slug}
+							aria-label="Options for {quiz.title}"
+							onclick={() => (openSlug = openSlug === quiz.slug ? null : quiz.slug)}
+						>
+							Options
+						</button>
 					</div>
+					{#if openSlug === quiz.slug}
+						<div class="options">
+							<span class="label">Order</span>
+							<div class="seg-group">
+								<button class:sel={!o.ordered} onclick={() => set(quiz.slug, { ordered: false })}>
+									Shuffled
+								</button>
+								<button class:sel={o.ordered} onclick={() => set(quiz.slug, { ordered: true })}>
+									In order
+								</button>
+							</div>
+
+							<span class="label">Missed questions</span>
+							<div class="seg-group wrap">
+								{#each presets as [key, p] (key)}
+									<button
+										class:sel={o.retry === key}
+										onclick={() => set(quiz.slug, { retry: key })}
+									>
+										{p.label}
+									</button>
+								{/each}
+							</div>
+							<span class="hint">{RETRY_PRESETS[o.retry].hint}</span>
+
+							<button class="btn btn-ghost copy" onclick={() => copyLink(quiz.slug)}>
+								{copied === quiz.slug ? 'Link copied ✓' : 'Copy link'}
+							</button>
+						</div>
+					{/if}
 					<div class="tools">
 						<a class="tool" href="/quiz/{quiz.slug}/edit">Edit</a>
 						<form
@@ -123,6 +210,71 @@
 	.modes .btn {
 		flex: 1;
 		padding: 0 0.75rem;
+	}
+
+	.settings-btn {
+		flex: 0 0 auto !important;
+	}
+
+	.settings-btn.on {
+		border-color: var(--accent);
+		color: var(--accent);
+	}
+
+	.options {
+		display: flex;
+		flex-direction: column;
+		gap: 0.5rem;
+		padding: 0 1.25rem 1.25rem;
+	}
+
+	.label {
+		font-size: 0.8rem;
+		font-weight: 600;
+		text-transform: uppercase;
+		letter-spacing: 0.04em;
+		color: var(--muted);
+		margin-top: 0.25rem;
+	}
+
+	.seg-group {
+		display: flex;
+		background: var(--bg);
+		border-radius: 12px;
+		padding: 3px;
+		gap: 3px;
+	}
+
+	.seg-group.wrap {
+		flex-wrap: wrap;
+	}
+
+	.seg-group button {
+		flex: 1 1 auto;
+		min-height: 40px;
+		padding: 0 0.7rem;
+		border-radius: 9px;
+		font-size: 0.92rem;
+		font-weight: 550;
+		color: var(--muted);
+		white-space: nowrap;
+	}
+
+	.seg-group button.sel {
+		background: var(--card);
+		color: var(--ink);
+		box-shadow: 0 1px 3px rgb(30 30 50 / 0.12);
+	}
+
+	.hint {
+		font-size: 0.88rem;
+		color: var(--muted);
+	}
+
+	.copy {
+		margin-top: 0.4rem;
+		min-height: 44px;
+		font-size: 0.98rem;
 	}
 
 	.title {

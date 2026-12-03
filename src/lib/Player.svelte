@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { shuffle, shuffledChoiceOrder, type Quiz } from '$lib/parser';
+	import { DEFAULT_OPTIONS, RETRY_PRESETS, type PlayOptions } from '$lib/options';
 	import { renderMath } from '$lib/math';
 	import {
 		correctSound,
@@ -14,16 +15,22 @@
 	let {
 		quiz,
 		backHref = '/',
-		ordered = false
-	}: { quiz: Quiz; backHref?: string; ordered?: boolean } = $props();
+		options = DEFAULT_OPTIONS
+	}: { quiz: Quiz; backHref?: string; options?: PlayOptions } = $props();
 
 	const AUTO_ADVANCE_MS = 1100;
+	const ordered = $derived(options.ordered);
+	// Expanding-retrieval ladder for missed questions, e.g. [3, 8]: after a miss, show it
+	// again after 3 other cards; once it's right there, once more after 8; then it's done.
+	// Missing it again at any point drops it back to the first step.
+	const RETRY_GAPS = $derived(RETRY_PRESETS[options.retry].gaps);
 
 	let pool = $state<number[]>([]); // question indices in this round
 	let queue = $state<number[]>([]); // queue[0] is the current question
 	let order = $state<number[]>([]); // display order of current choices
 	let picked = $state<number | null>(null);
 	let missed = $state<number[]>([]); // ever missed this round (unique)
+	let step = $state<Record<number, number>>({}); // next RETRY_GAPS index for a missed question
 	let done = $state(false);
 	let soundOn = $state(true);
 	let advanceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -32,11 +39,16 @@
 	const current = $derived(queue.length ? quiz.questions[queue[0]] : null);
 	const answered = $derived(picked !== null);
 	const wasRight = $derived(current && picked === current.answer);
-	// Counted as done the moment it's answered right, so the bar reacts immediately.
-	const mastered = $derived(pool.length - queue.length + (answered && wasRight ? 1 : 0));
+	// True when this answer takes the current question out of the queue for good.
+	const finishing = $derived(
+		!!(answered && wasRight) &&
+			(!(queue[0] in step) || step[queue[0]] >= RETRY_GAPS.length || queue.length === 1)
+	);
+	// Counted as done the moment it's finished, so the bar reacts immediately.
+	const mastered = $derived(pool.length - queue.length + (finishing ? 1 : 0));
 	// Missed and still waiting to come back around.
 	const toRetry = $derived(
-		missed.filter((q) => queue.includes(q) && !(answered && wasRight && q === queue[0])).length
+		missed.filter((q) => queue.includes(q) && !(finishing && q === queue[0])).length
 	);
 	const pending = $derived(pool.length - mastered - toRetry);
 	const isRetry = $derived(queue.length > 0 && missed.includes(queue[0]));
@@ -54,6 +66,7 @@
 		pool = indices;
 		queue = ordered ? [...indices].sort((a, b) => a - b) : shuffle(indices);
 		missed = [];
+		step = {};
 		done = false;
 		showCurrent();
 	}
@@ -86,7 +99,14 @@
 		if (!answered || !current) return;
 		clearTimer();
 		const [head, ...rest] = queue;
-		queue = wasRight ? rest : [...rest, head];
+		let gap: number | null = null;
+		if (!wasRight) {
+			step[head] = 1;
+			gap = RETRY_GAPS[0];
+		} else if (!finishing) {
+			gap = RETRY_GAPS[step[head]++];
+		}
+		queue = gap === null ? rest : [...rest.slice(0, gap), head, ...rest.slice(gap)];
 		if (queue.length === 0) {
 			done = true;
 			finishSound();
@@ -132,7 +152,7 @@
 
 <div class="player">
 	<header>
-		<a class="back" href={backHref}>‹ {backHref === "/" ? "Quizzes" : "Back"}</a>
+		<a class="back" href={backHref}>‹ {backHref === '/' ? 'Quizzes' : 'Back'}</a>
 		<h1>{quiz.title}</h1>
 		<button
 			class="icon-btn"
@@ -160,7 +180,7 @@
 			{#if toRetry}<span><i class="dot bad"></i>{toRetry} to retry</span>{/if}
 			{#if pending}<span><i class="dot"></i>{pending} not asked</span>{/if}
 		</span>
-		<span>{ordered ? 'In order' : 'Shuffled'}</span>
+		<span>{ordered ? 'In order' : 'Shuffled'} · {RETRY_PRESETS[options.retry].label} retries</span>
 	</div>
 
 	{#if done}
