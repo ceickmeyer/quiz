@@ -3,6 +3,7 @@
 	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
 	import { parseQuiz } from '$lib/parser';
+	import aiInstructions from '../../claude-instructions.md?raw';
 
 	let {
 		heading,
@@ -52,6 +53,17 @@
     - Golgi apparatus
     - Lysosome`;
 
+	let copied = $state(false);
+	async function copyInstructions() {
+		try {
+			await navigator.clipboard.writeText(aiInstructions);
+			copied = true;
+			setTimeout(() => (copied = false), 1600);
+		} catch {
+			prompt('Copy these instructions:', aiInstructions);
+		}
+	}
+
 	function preview(ordered: boolean) {
 		if (!parsed?.quiz) return;
 		sessionStorage.setItem('quiz-preview', JSON.stringify(parsed.quiz));
@@ -83,11 +95,16 @@
 				choices indented underneath. <strong>The first choice is the correct one</strong>; they get
 				shuffled when you play. A <code># Heading</code> becomes the quiz title.
 			</p>
-			{#if !markdown}
-				<button type="button" class="link" onclick={() => (markdown = example)}>
-					Fill in an example
+			<div class="help-actions">
+				{#if !markdown}
+					<button type="button" class="link" onclick={() => (markdown = example)}>
+						Fill in an example
+					</button>
+				{/if}
+				<button type="button" class="link" onclick={copyInstructions}>
+					{copied ? 'Copied ✓' : 'Copy AI instructions'}
 				</button>
-			{/if}
+			</div>
 		</div>
 
 		<textarea
@@ -150,6 +167,12 @@
 		flex-direction: column;
 		align-items: flex-start;
 		gap: 0.4rem;
+	}
+
+	.help-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.25rem 1.25rem;
 	}
 
 	.link {
