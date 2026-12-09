@@ -2,14 +2,25 @@
 	// Apple Pencil scratch ink over the quiz. Only pointerType "pen" draws; fingers and
 	// mice behave normally. A quick pen tap (barely moves) still counts as a tap, so the
 	// Pencil can pick answers too. Ink is cleared whenever `clearKey` changes.
+	// With `fingers` on (the "write on card" toggle), touch and mouse draw too.
 	import { onMount } from 'svelte';
 
-	let { clearKey, strokes = $bindable([]) }: { clearKey: unknown; strokes?: string[] } = $props();
+	let {
+		clearKey,
+		strokes = $bindable([]),
+		fingers = false
+	}: { clearKey: unknown; strokes?: string[]; fingers?: boolean } = $props();
 
 	const TAP_SLOP = 6; // px a pen can wander and still be a tap
 	let host: HTMLDivElement;
-	let active: { id: number; pts: number[]; idx: number; moved: boolean; x0: number; y0: number } | null =
-		null;
+	let active: {
+		id: number;
+		pts: number[];
+		idx: number;
+		moved: boolean;
+		x0: number;
+		y0: number;
+	} | null = null;
 	let suppressClickUntil = 0;
 
 	$effect(() => {
@@ -31,9 +42,22 @@
 
 	onMount(() => {
 		const down = (e: PointerEvent) => {
-			if (e.pointerType !== 'pen') return;
+			if (e.pointerType !== 'pen' && !fingers) return;
+			if (
+				fingers &&
+				e.pointerType !== 'pen' &&
+				(e.target as HTMLElement).closest?.('header, button, a')
+			)
+				return;
 			const [x, y] = local(e);
-			active = { id: e.pointerId, pts: [x, y, x + 0.1, y], idx: -1, moved: false, x0: e.clientX, y0: e.clientY };
+			active = {
+				id: e.pointerId,
+				pts: [x, y, x + 0.1, y],
+				idx: -1,
+				moved: false,
+				x0: e.clientX,
+				y0: e.clientY
+			};
 		};
 		const move = (e: PointerEvent) => {
 			if (!active || e.pointerId !== active.id) return;
@@ -62,6 +86,10 @@
 		};
 		// Safari scrolls the page on a Pencil drag unless the touchmove is cancelled.
 		const touchmove = (e: TouchEvent) => {
+			if (fingers && active) {
+				e.preventDefault();
+				return;
+			}
 			for (const t of Array.from(e.touches)) {
 				if ((t as Touch & { touchType?: string }).touchType === 'stylus') {
 					e.preventDefault();

@@ -2,15 +2,21 @@
 	import { onMount } from 'svelte';
 	import { enhance } from '$app/forms';
 	import {
+		CARD_SIDES,
 		COUNT_PRESETS,
 		DEFAULT_OPTIONS,
 		RETRY_PRESETS,
 		isDraw,
 		optionsQuery,
 		readOptions,
+		type CardSide,
 		type PlayOptions,
 		type RetryPreset
 	} from '$lib/options';
+	import { countLabel } from '$lib/parser';
+
+	const nounFor = (q: { count: number; cards: number }) =>
+		q.cards === q.count ? 'cards' : q.cards ? 'items' : 'questions';
 
 	let { data } = $props();
 	const quizzes = $derived(data.quizzes);
@@ -50,6 +56,7 @@
 		RetryPreset,
 		(typeof RETRY_PRESETS)[RetryPreset]
 	][];
+	const sides = Object.entries(CARD_SIDES) as [CardSide, (typeof CARD_SIDES)[CardSide]][];
 </script>
 
 <svelte:head>
@@ -59,7 +66,7 @@
 <div class="page">
 	<header class="page-header">
 		<h1>Quizzes</h1>
-		<a href="/create" class="btn btn-primary">+ New Quiz</a>
+		<a href="/create" class="btn btn-primary">+ New</a>
 	</header>
 
 	{#if data.dbError}
@@ -69,7 +76,7 @@
 	{#if quizzes.length === 0}
 		<div class="empty">
 			<p>No quizzes yet.</p>
-			<a href="/create" class="btn btn-primary">Make your first quiz</a>
+			<a href="/create" class="btn btn-primary">Make your first quiz or deck</a>
 		</div>
 	{:else}
 		<ul class="grid">
@@ -80,7 +87,7 @@
 					<div class="info">
 						<span class="title">{quiz.title}</span>
 						<span class="meta">
-							{quiz.count} question{quiz.count === 1 ? '' : 's'} ·
+							{countLabel(quiz.count, quiz.cards)} ·
 							{new Date(quiz.created_at).toLocaleDateString('en-US', {
 								month: 'short',
 								day: 'numeric',
@@ -88,11 +95,10 @@
 							})}
 						</span>
 						<span class="meta">
-							{draw
-								? `${o.count} random`
-								: o.ordered
-									? 'In order'
-									: 'Shuffled'} · {RETRY_PRESETS[o.retry].label} retries
+							{draw ? `${o.count} random` : o.ordered ? 'In order' : 'Shuffled'}{quiz.cards &&
+							o.side !== 'front'
+								? ` · ${o.side === 'back' ? 'Back first' : 'Mixed sides'}`
+								: ''} · {RETRY_PRESETS[o.retry].label} retries
 						</span>
 					</div>
 					<div class="modes">
@@ -127,7 +133,7 @@
 									min="1"
 									max={quiz.count - 1}
 									placeholder="Other"
-									aria-label="Custom number of questions"
+									aria-label="Custom number of {nounFor(quiz)}"
 									value={draw && !COUNT_PRESETS.includes(o.count) ? o.count : ''}
 									onchange={(e) => {
 										const n = Math.floor(Number(e.currentTarget.value));
@@ -136,7 +142,7 @@
 								/>
 							</div>
 							{#if draw}
-								<span class="hint">{o.count} random questions, different each time</span>
+								<span class="hint">{o.count} random {nounFor(quiz)}, different each time</span>
 							{/if}
 
 							<span class="label">Order</span>
@@ -157,7 +163,22 @@
 								</button>
 							</div>
 
-							<span class="label">Missed questions</span>
+							{#if quiz.cards}
+								<span class="label">Cards: show first</span>
+								<div class="seg-group">
+									{#each sides as [key, sd] (key)}
+										<button
+											class:sel={o.side === key}
+											onclick={() => set(quiz.slug, { side: key })}
+										>
+											{sd.label}
+										</button>
+									{/each}
+								</div>
+								<span class="hint">{CARD_SIDES[o.side].hint}</span>
+							{/if}
+
+							<span class="label">Missed {nounFor(quiz)}</span>
 							<div class="seg-group wrap">
 								{#each presets as [key, p] (key)}
 									<button

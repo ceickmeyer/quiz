@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
-	import { parseQuiz } from '$lib/parser';
+	import { countKinds, countLabel, parseQuiz } from '$lib/parser';
 	import aiInstructions from '../../claude-instructions.md?raw';
 
 	let {
@@ -43,15 +43,22 @@
 
 	const example = `# Cell Biology
 
-- What is the powerhouse of the cell? >>A)
-    - Mitochondria
-    - Nucleus
-    - Ribosome
-    - None of the above
+- Mitochondria >> Organelle that makes most of a cell's **ATP**
 - Which organelle makes proteins? >>A)
     - Ribosome
     - Golgi apparatus
-    - Lysosome`;
+    - Lysosome
+    - None of the above
+- The phases of mitosis, in order >>>
+    1. Prophase
+    2. Metaphase
+    3. Anaphase
+    4. Telophase
+- Mitosis vs. meiosis >>>
+    | | Mitosis | Meiosis |
+    |---|---|---|
+    | Daughter cells | 2 | 4 |
+    | Identical? | Yes | No |`;
 
 	let copied = $state(false);
 	async function copyInstructions() {
@@ -91,10 +98,43 @@
 	>
 		<div class="help">
 			<p>
-				Paste a quiz in RemNote format: a question ending in <code>&gt;&gt;A)</code>, then its
-				choices indented underneath. <strong>The first choice is the correct one</strong>; they get
-				shuffled when you play. A <code># Heading</code> becomes the quiz title.
+				Paste a deck in RemNote format. Flashcards and multiple choice can be mixed in one deck. A <code
+					># Heading</code
+				> becomes the title.
 			</p>
+			<ul class="formats">
+				<li>
+					<strong>Flashcard:</strong> <code>Front &gt;&gt; Back</code>, or end the front with
+					<code>&gt;&gt;&gt;</code> and indent a multi-line back underneath.
+				</li>
+				<li>
+					<strong>Multiple choice:</strong> a question ending in <code>&gt;&gt;A)</code>, choices
+					indented underneath. <strong>The first choice is the correct one</strong>; they get
+					shuffled when you play.
+				</li>
+			</ul>
+			<details class="cheats">
+				<summary>Formatting</summary>
+				<div class="cheat-grid">
+					<code>**bold**</code><span><strong>bold</strong></span>
+					<code>*italic*</code><span><em>italic</em></span>
+					<code>__under__</code><span><u>under</u></span>
+					<code>~~strike~~</code><span><s>strike</s></span>
+					<code>==highlight==</code><span><mark>highlight</mark></span>
+					<code>H~2~O, x^2^</code><span>H<sub>2</sub>O, x<sup>2</sup></span>
+					<code>`code`</code><span><code>code</code></span>
+					<code>$\frac{'{'}1{'}'}{'{'}2{'}'}$</code><span>LaTeX math</span>
+					<code>[text](url)</code><span>link</span>
+					<code>![alt](url)</code><span>image</span>
+				</div>
+				<p>
+					In a multi-line flashcard (<code>&gt;&gt;&gt;</code>) the back can also have
+					<code>- bullets</code>, <code>1. numbered</code> lists (indent to nest),
+					<code>```code blocks```</code>, <code>$$display math$$</code>, <code>| tables |</code>,
+					<code>&gt; quotes</code>, and <code>### headings</code>. A <code>---</code> line splits it:
+					lines above are added to the front, lines below are the back.
+				</p>
+			</details>
 			<div class="help-actions">
 				{#if !markdown}
 					<button type="button" class="link" onclick={() => (markdown = example)}>
@@ -104,6 +144,9 @@
 				<button type="button" class="link" onclick={copyInstructions}>
 					{copied ? 'Copied ✓' : 'Copy AI instructions'}
 				</button>
+				<span class="hint">
+					Paste them into a Claude project, then ask for flashcards, a quiz, or both mixed.
+				</span>
 			</div>
 		</div>
 
@@ -121,10 +164,10 @@
 		<div class="status" aria-live="polite">
 			{#if parsed?.quiz}
 				<span class="ok">
-					✓ “{parsed.quiz.title}” · {parsed.quiz.questions.length} question{parsed.quiz.questions
-						.length === 1
-						? ''
-						: 's'}
+					✓ “{parsed.quiz.title}” · {countLabel(
+						parsed.quiz.questions.length,
+						countKinds(parsed.quiz.questions).cards
+					)}
 				</span>
 			{:else if parsed?.error}
 				<span class="err">{parsed.error}</span>
@@ -173,6 +216,38 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: 0.25rem 1.25rem;
+	}
+
+	.formats {
+		padding-left: 1.2rem;
+		display: flex;
+		flex-direction: column;
+		gap: 0.2rem;
+	}
+
+	.cheats summary {
+		cursor: pointer;
+		color: var(--accent);
+		font-weight: 600;
+		min-height: 36px;
+		display: flex;
+		align-items: center;
+	}
+
+	.cheats p {
+		margin-top: 0.5rem;
+	}
+
+	.cheat-grid {
+		display: grid;
+		grid-template-columns: auto 1fr;
+		gap: 0.3rem 1rem;
+		align-items: baseline;
+	}
+
+	.hint {
+		align-self: center;
+		font-size: 0.9rem;
 	}
 
 	.link {

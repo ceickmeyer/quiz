@@ -1,6 +1,7 @@
 import { fail } from '@sveltejs/kit';
 import type { PageServerLoad, Actions } from './$types';
 import { supabase, TABLE } from '$lib/server/quizzes';
+import { countKinds } from '$lib/parser';
 
 export const load: PageServerLoad = async () => {
 	const { data, error } = await supabase
@@ -15,6 +16,7 @@ export const load: PageServerLoad = async () => {
 			slug: r.slug as string,
 			title: r.title as string,
 			count: (r.data?.questions?.length ?? 0) as number,
+			cards: countKinds(r.data?.questions).cards,
 			created_at: r.created_at as string
 		})),
 		dbError: null

@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { shuffle, shuffledChoiceOrder, type Quiz } from '$lib/parser';
+	import { countKinds, isCard, shuffle, shuffledChoiceOrder, type Quiz } from '$lib/parser';
 	import { DEFAULT_OPTIONS, RETRY_PRESETS, isDraw, type PlayOptions } from '$lib/options';
-	import { renderMath } from '$lib/math';
+	import { renderMath, renderRich } from '$lib/math';
 	import Ink from '$lib/Ink.svelte';
 	import {
 		correctSound,
@@ -20,6 +20,7 @@
 	}: { quiz: Quiz; backHref?: string; options?: PlayOptions } = $props();
 
 	const AUTO_ADVANCE_MS = 1100;
+	const SWIPE_PX = 90; // how far a flipped card is dragged to grade it
 	// Ignore choice taps briefly when a new card appears, so a stray double-tap
 	// from the previous question doesn't land on the next one.
 	const INPUT_LOCK_MS = 400;
@@ -42,10 +43,23 @@
 	let cardKey = $state(0);
 	let readyAt = 0;
 	let ink = $state<string[]>([]);
+	// Flashcards: picked is 1 for "Got it", 0 for "Still learning".
+	let flipped = $state(false); // showing the hidden side
+	let backFirst = $state(false); // this showing starts on the card's back
+	let drag = $state(0); // px a flipped card is being swiped
+	let dragFrom: { id: number; x: number; moved: boolean } | null = null;
+	let suppressFlip = false;
+	let writing = $state(false); // "write on card": fingers draw instead of swiping
 
 	const current = $derived(queue.length ? quiz.questions[queue[0]] : null);
+	const card = $derived(current && isCard(current) ? current : null);
+	const mc = $derived(current && !isCard(current) ? current : null);
 	const answered = $derived(picked !== null);
-	const wasRight = $derived(current && picked === current.answer);
+	const wasRight = $derived(card ? picked === 1 : mc && picked === mc.answer);
+	const kinds = $derived(countKinds(quiz.questions));
+	const noun = $derived(
+		kinds.questions && kinds.cards ? 'item' : kinds.cards ? 'card' : 'question'
+	);
 	// True when this answer takes the current question out of the queue for good.
 	const finishing = $derived(
 		!!(answered && wasRight) &&
@@ -64,6 +78,7 @@
 
 	onMount(() => {
 		soundOn = localStorage.getItem('quiz-sound') !== 'off';
+		writing = localStorage.getItem('quiz-write') === 'on';
 		setSound(soundOn);
 		start(fullRound());
 	});
@@ -88,7 +103,12 @@
 		picked = null;
 		cardKey++;
 		readyAt = performance.now() + INPUT_LOCK_MS;
-		order = queue.length ? shuffledChoiceOrder(quiz.questions[queue[0]]) : [];
+		flipped = false;
+		drag = 0;
+		dragFrom = null;
+		const item = queue.length ? quiz.questions[queue[0]] : null;
+		order = item && !isCard(item) ? shuffledChoiceOrder(item) : [];
+		backFirst = options.side === 'back' || (options.side === 'mix' && Math.random() < 0.5);
 	}
 
 	function clearTimer() {
@@ -97,10 +117,10 @@
 	}
 
 	function choose(choice: number) {
-		if (answered || !current || performance.now() < readyAt) return;
+		if (answered || !mc || performance.now() < readyAt) return;
 		unlockAudio();
 		picked = choice;
-		if (choice === current.answer) {
+		if (choice === mc.answer) {
 			correctSound();
 			advanceTimer = setTimeout(next, AUTO_ADVANCE_MS);
 		} else {
@@ -109,7 +129,58 @@
 		}
 	}
 
-	function next() {
+	function flip() {
+		if (!card || answered || performance.now() < readyAt) return;
+		if (suppressFlip) {
+			suppressFlip = false;
+			return;
+		}
+		unlockAudio();
+		flipped = !flipped;
+		tapSound();
+	}
+
+	/** Self-grade a card (flipped or not); a miss comes back around like a wrong answer. */
+	function grade(knewIt: boolean) {
+		if (!card || answered || performance.now() < readyAt) return;
+		unlockAudio();
+		picked = knewIt ? 1 : 0;
+		if (knewIt) correctSound();
+		else if (!missed.includes(queue[0])) missed = [...missed, queue[0]];
+		next(knewIt);
+	}
+
+	// Swipe a card: right = got it, left = still learning. Pens (and, in write mode,
+	// fingers) are left to Ink.
+	function dragStart(e: PointerEvent) {
+		if (e.pointerType === 'pen' || writing || answered) return;
+		dragFrom = { id: e.pointerId, x: e.clientX, moved: false };
+	}
+	function dragMove(e: PointerEvent) {
+		if (!dragFrom || e.pointerId !== dragFrom.id) return;
+		const dx = e.clientX - dragFrom.x;
+		if (!dragFrom.moved && Math.abs(dx) < 8) return;
+		if (!dragFrom.moved) (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+		dragFrom.moved = true;
+		drag = dx;
+	}
+	function dragEnd(e: PointerEvent) {
+		if (!dragFrom || e.pointerId !== dragFrom.id) return;
+		if (dragFrom.moved) {
+			suppressFlip = true;
+			setTimeout(() => (suppressFlip = false), 0);
+		}
+		dragFrom = null;
+		if (Math.abs(drag) >= SWIPE_PX) grade(drag > 0);
+		else drag = 0;
+	}
+
+	function linkClick(e: MouseEvent) {
+		// Links on a card open; they don't flip it.
+		if ((e.target as HTMLElement).closest('a')) e.stopPropagation();
+	}
+
+	function next(quiet = false) {
 		if (!answered || !current) return;
 		clearTimer();
 		const [head, ...rest] = queue;
@@ -125,9 +196,14 @@
 			done = true;
 			finishSound();
 		} else {
-			tapSound();
+			if (!quiet) tapSound();
 			showCurrent();
 		}
+	}
+
+	function toggleWriting() {
+		writing = !writing;
+		localStorage.setItem('quiz-write', writing ? 'on' : 'off');
 	}
 
 	function toggleSound() {
@@ -140,6 +216,25 @@
 	function onKey(e: KeyboardEvent) {
 		if (done || !current) return;
 		if (e.metaKey || e.ctrlKey || e.altKey) return;
+		if (card) {
+			if ((e.target as HTMLElement).closest?.('a, input, textarea')) return;
+			if (
+				e.key === ' ' ||
+				e.key === 'ArrowUp' ||
+				e.key === 'ArrowDown' ||
+				(e.key === 'Enter' && !flipped)
+			) {
+				e.preventDefault();
+				flip();
+			} else if (e.key === 'ArrowRight' || e.key === '2') {
+				e.preventDefault();
+				grade(true);
+			} else if (e.key === 'ArrowLeft' || e.key === '1') {
+				e.preventDefault();
+				grade(false);
+			}
+			return;
+		}
 		if (!answered) {
 			let n = -1;
 			if (/^[1-9]$/.test(e.key)) n = Number(e.key) - 1;
@@ -155,8 +250,8 @@
 	}
 
 	function stateOf(choice: number): string {
-		if (!answered || !current) return '';
-		if (choice === current.answer) return 'right';
+		if (!answered || !mc) return '';
+		if (choice === mc.answer) return 'right';
 		if (choice === picked) return 'wrong';
 		return 'dim';
 	}
@@ -164,13 +259,28 @@
 
 <svelte:window onkeydown={onKey} />
 
-<div class="player">
-	<Ink clearKey={done ? 'done' : cardKey} bind:strokes={ink} />
+<div class="player" class:writing>
+	<Ink clearKey={done ? 'done' : cardKey} bind:strokes={ink} fingers={writing} />
 	<header>
 		<a class="back" href={backHref}>‹ {backHref === '/' ? 'Quizzes' : 'Back'}</a>
 		<h1>{quiz.title}</h1>
+		<button
+			class="icon-btn"
+			class:on={writing}
+			onclick={toggleWriting}
+			aria-pressed={writing}
+			aria-label={writing ? 'Stop writing with finger' : 'Write on the card with your finger'}
+			title={writing ? 'Writing on: your finger draws' : 'Write on card'}
+		>
+			✏️
+		</button>
 		{#if ink.length}
-			<button class="icon-btn" onclick={() => (ink = [])} aria-label="Erase writing" title="Erase writing">
+			<button
+				class="icon-btn"
+				onclick={() => (ink = [])}
+				aria-label="Erase writing"
+				title="Erase writing"
+			>
 				🧽
 			</button>
 		{/if}
@@ -201,9 +311,13 @@
 			{#if pending}<span><i class="dot"></i>{pending} not asked</span>{/if}
 		</span>
 		<span
-			>{drawing ? `${options.count} of ${quiz.questions.length}` : ordered ? 'In order' : 'Shuffled'} · {RETRY_PRESETS[
-				options.retry
-			].label} retries</span
+			>{drawing
+				? `${options.count} of ${quiz.questions.length}`
+				: ordered
+					? 'In order'
+					: 'Shuffled'}{kinds.cards && options.side !== 'front'
+				? ` · ${options.side === 'back' ? 'Back first' : 'Mixed sides'}`
+				: ''} · {RETRY_PRESETS[options.retry].label} retries</span
 		>
 	</div>
 
@@ -223,11 +337,11 @@
 					<span class="pct">{pct}%</span>
 				</div>
 			</div>
-			<p class="score">correct on the first try</p>
+			<p class="score">{noun === 'card' ? 'known' : 'correct'} on the first try</p>
 			{#if missed.length}
 				<p class="sub">
 					{missed.length}
-					{missed.length === 1 ? 'question' : 'questions'} needed another try
+					{noun}{missed.length === 1 ? '' : 's'} needed another try
 				</p>
 			{/if}
 
@@ -237,8 +351,13 @@
 					{#each missed as qi (qi)}
 						{@const q = quiz.questions[qi]}
 						<li>
-							<div class="mq">{@html renderMath(q.question)}</div>
-							<div class="ma">{@html renderMath(q.choices[q.answer])}</div>
+							{#if isCard(q)}
+								<div class="mq rich">{@html renderRich(q.front)}</div>
+								<div class="mb rich">{@html renderRich(q.back)}</div>
+							{:else}
+								<div class="mq">{@html renderMath(q.question)}</div>
+								<div class="ma">{@html renderMath(q.choices[q.answer])}</div>
+							{/if}
 						</li>
 					{/each}
 				</ul>
@@ -259,20 +378,93 @@
 				<a class="btn btn-ghost" href={backHref}>All quizzes</a>
 			</div>
 		</section>
-	{:else if current}
+	{:else if card}
+		{@const shown = backFirst ? card.back : card.front}
+		{@const hidden = backFirst ? card.front : card.back}
+		{#key cardKey}
+			<section class="flash">
+				{#if isRetry}
+					<div class="retry-tag">Again</div>
+				{/if}
+				<!-- Space / Enter / arrow keys are handled on the window (onKey). -->
+				<!-- svelte-ignore a11y_click_events_have_key_events -->
+				<div
+					class="flipper"
+					class:flipped
+					class:dragging={drag !== 0}
+					class:yes={drag >= SWIPE_PX}
+					class:no={drag <= -SWIPE_PX}
+					style:--dx="{drag}px"
+					style:--tilt="{drag / 40}deg"
+					role="button"
+					tabindex="0"
+					aria-label={flipped ? 'Card flipped; tap to flip back' : 'Tap to flip the card'}
+					onclick={flip}
+					onclickcapture={linkClick}
+					onpointerdown={dragStart}
+					onpointermove={dragMove}
+					onpointerup={dragEnd}
+					onpointercancel={dragEnd}
+				>
+					<div class="inner">
+						<div class="face" aria-hidden={flipped}>
+							<span class="side">{backFirst ? 'Back' : 'Front'}</span>
+							<div class="rich" class:big={shown.length < 90 && !shown.includes('\n')}>
+								{@html renderRich(shown)}
+							</div>
+						</div>
+						<div class="face face-back" aria-hidden={!flipped}>
+							<span class="side">{backFirst ? 'Front' : 'Back'}</span>
+							<div class="rich" class:big={hidden.length < 90 && !hidden.includes('\n')}>
+								{@html renderRich(hidden)}
+							</div>
+						</div>
+					</div>
+				</div>
+
+				<div class="grade">
+					<button
+						class="grade-btn miss"
+						onclick={() => grade(false)}
+						aria-label="Still learning"
+						title="Still learning (←)"
+					>
+						✕
+					</button>
+					<button class="flip-btn" onclick={flip}>
+						{flipped ? 'Flip back' : 'Flip'}
+					</button>
+					<button
+						class="grade-btn got"
+						onclick={() => grade(true)}
+						aria-label="Got it"
+						title="Got it (→)"
+					>
+						✓
+					</button>
+				</div>
+				<p class="keys">
+					{writing
+						? 'Writing on: draw with your finger · tap ✏️ to swipe again'
+						: 'Tap to flip · swipe right if you knew it, left if not'}
+					<span class="kbd"> · Space flips · ← / → grade</span>
+				</p>
+			</section>
+		{/key}
+	{:else if mc}
 		{#key cardKey}
 			<section class="card question-card">
 				{#if isRetry && !answered}
 					<div class="retry-tag">Try again</div>
 				{/if}
-				<div class="question">{@html renderMath(current.question)}</div>
+				<div class="question">{@html renderMath(mc.question)}</div>
 
 				<div class="choices">
 					{#each order as ci, n (ci)}
 						<button
 							class="choice {stateOf(ci)}"
 							onclick={() => choose(ci)}
-							disabled={answered && ci !== picked && ci !== current.answer}
+							disabled={answered && ci !== picked && ci !== mc.answer}
 							aria-pressed={picked === ci}
 						>
 							<span class="letter">
@@ -280,7 +472,7 @@
 										65 + n
 									)}{/if}
 							</span>
-							<span class="text">{@html renderMath(current.choices[ci])}</span>
+							<span class="text">{@html renderMath(mc.choices[ci])}</span>
 						</button>
 					{/each}
 				</div>
@@ -289,10 +481,10 @@
 					{#if answered}
 						{#if wasRight}
 							<span class="msg good">Correct!</span>
-							<button class="btn btn-ghost" onclick={next}>Next ›</button>
+							<button class="btn btn-ghost" onclick={() => next()}>Next ›</button>
 						{:else}
 							<span class="msg bad">Not quite. It'll come back around.</span>
-							<button class="btn btn-primary" onclick={next}>Continue ›</button>
+							<button class="btn btn-primary" onclick={() => next()}>Continue ›</button>
 						{/if}
 					{/if}
 				</div>
@@ -692,6 +884,193 @@
 
 	.ma::before {
 		content: '✓ ';
+	}
+
+	.mb {
+		color: var(--muted);
+	}
+
+	/* Flashcards */
+	.flash {
+		display: flex;
+		flex-direction: column;
+		animation: rise 0.28s ease-out;
+	}
+
+	.flash .retry-tag {
+		align-self: flex-start;
+	}
+
+	.flipper {
+		perspective: 1600px;
+		cursor: pointer;
+		touch-action: pan-y;
+		outline: none;
+		transform: translateX(var(--dx, 0)) rotate(var(--tilt, 0deg));
+		transition: transform 0.25s ease;
+	}
+
+	.flipper.dragging {
+		transition: none;
+	}
+
+	.inner {
+		display: grid;
+		transform-style: preserve-3d;
+		transition: transform 0.45s cubic-bezier(0.3, 0.7, 0.3, 1);
+	}
+
+	.flipped .inner {
+		transform: rotateY(180deg);
+	}
+
+	.face {
+		grid-area: 1 / 1;
+		position: relative;
+		min-height: clamp(240px, 42vh, 420px);
+		display: flex;
+		flex-direction: column;
+		justify-content: center;
+		background: var(--card);
+		border-radius: var(--radius);
+		box-shadow: var(--shadow);
+		border: 2px solid transparent;
+		padding: clamp(2.25rem, 5vw, 3rem) clamp(1.25rem, 4vw, 2.5rem);
+		-webkit-backface-visibility: hidden;
+		backface-visibility: hidden;
+		transition: border-color 0.15s;
+	}
+
+	.flipper:focus-visible .face {
+		border-color: var(--accent-soft);
+	}
+
+	.face-back {
+		transform: rotateY(180deg);
+	}
+
+	.yes .face {
+		border-color: var(--good);
+	}
+
+	.no .face {
+		border-color: var(--bad);
+	}
+
+	.side {
+		position: absolute;
+		top: 0.9rem;
+		left: 1.1rem;
+		font-size: 0.75rem;
+		font-weight: 650;
+		text-transform: uppercase;
+		letter-spacing: 0.08em;
+		color: var(--muted);
+	}
+
+	.face .rich {
+		font-size: clamp(1.1rem, 2.4vw, 1.25rem);
+		line-height: 1.5;
+		text-align: center;
+	}
+
+	.face .rich.big {
+		font-size: clamp(1.45rem, 3.6vw, 2rem);
+		font-weight: 600;
+		line-height: 1.3;
+		letter-spacing: -0.01em;
+	}
+
+	/* Lists, code, tables and multi-paragraph content read better left-aligned. */
+	.face .rich:has(> :global(:is(ul, ol, pre, blockquote, .table-wrap, h3, h4, h5, h6, p + p))) {
+		text-align: left;
+	}
+
+	.grade {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 1rem;
+		margin-top: 1.1rem;
+		padding: 0 0.5rem;
+	}
+
+	.grade-btn {
+		width: 68px;
+		height: 68px;
+		flex-shrink: 0;
+		border-radius: 50%;
+		display: grid;
+		place-items: center;
+		font-size: 1.7rem;
+		font-weight: 700;
+		border: 2.5px solid currentColor;
+		background: var(--card);
+		box-shadow: var(--shadow);
+		transition:
+			transform 0.08s,
+			background 0.15s,
+			color 0.15s;
+	}
+
+	.grade-btn:active {
+		transform: scale(0.92);
+	}
+
+	.grade-btn.miss {
+		color: var(--bad);
+	}
+
+	.grade-btn.got {
+		color: var(--good);
+	}
+
+	.grade-btn.miss:active,
+	.no ~ .grade .grade-btn.miss {
+		background: var(--bad);
+		color: white;
+	}
+
+	.grade-btn.got:active,
+	.yes ~ .grade .grade-btn.got {
+		background: var(--good);
+		color: white;
+	}
+
+	.flip-btn {
+		min-height: 48px;
+		padding: 0 1.25rem;
+		border-radius: 99px;
+		color: var(--muted);
+		font-weight: 600;
+	}
+
+	.icon-btn.on {
+		background: var(--accent-soft);
+	}
+
+	.player.writing {
+		touch-action: none;
+	}
+
+	.keys {
+		margin-top: 0.7rem;
+		text-align: center;
+		color: var(--muted);
+		font-size: 0.85rem;
+	}
+
+	@media (hover: none) {
+		.kbd {
+			display: none;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.inner,
+		.flipper {
+			transition: none;
+		}
 	}
 
 	.actions {
