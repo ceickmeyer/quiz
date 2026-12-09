@@ -3,6 +3,7 @@
 	import { shuffle, shuffledChoiceOrder, type Quiz } from '$lib/parser';
 	import { DEFAULT_OPTIONS, RETRY_PRESETS, type PlayOptions } from '$lib/options';
 	import { renderMath } from '$lib/math';
+	import Ink from '$lib/Ink.svelte';
 	import {
 		correctSound,
 		finishSound,
@@ -19,6 +20,9 @@
 	}: { quiz: Quiz; backHref?: string; options?: PlayOptions } = $props();
 
 	const AUTO_ADVANCE_MS = 1100;
+	// Ignore choice taps briefly when a new card appears, so a stray double-tap
+	// from the previous question doesn't land on the next one.
+	const INPUT_LOCK_MS = 400;
 	const ordered = $derived(options.ordered);
 	// Expanding-retrieval ladder for missed questions, e.g. [3, 8]: after a miss, show it
 	// again after 3 other cards; once it's right there, once more after 8; then it's done.
@@ -35,6 +39,8 @@
 	let soundOn = $state(true);
 	let advanceTimer: ReturnType<typeof setTimeout> | null = null;
 	let cardKey = $state(0);
+	let readyAt = 0;
+	let ink = $state<string[]>([]);
 
 	const current = $derived(queue.length ? quiz.questions[queue[0]] : null);
 	const answered = $derived(picked !== null);
@@ -74,6 +80,7 @@
 	function showCurrent() {
 		picked = null;
 		cardKey++;
+		readyAt = performance.now() + INPUT_LOCK_MS;
 		order = queue.length ? shuffledChoiceOrder(quiz.questions[queue[0]]) : [];
 	}
 
@@ -83,7 +90,7 @@
 	}
 
 	function choose(choice: number) {
-		if (answered || !current) return;
+		if (answered || !current || performance.now() < readyAt) return;
 		unlockAudio();
 		picked = choice;
 		if (choice === current.answer) {
@@ -151,9 +158,15 @@
 <svelte:window onkeydown={onKey} />
 
 <div class="player">
+	<Ink clearKey={done ? 'done' : cardKey} bind:strokes={ink} />
 	<header>
 		<a class="back" href={backHref}>‹ {backHref === '/' ? 'Quizzes' : 'Back'}</a>
 		<h1>{quiz.title}</h1>
+		{#if ink.length}
+			<button class="icon-btn" onclick={() => (ink = [])} aria-label="Erase writing" title="Erase writing">
+				🧽
+			</button>
+		{/if}
 		<button
 			class="icon-btn"
 			onclick={toggleSound}
@@ -279,6 +292,10 @@
 
 <style>
 	.player {
+		position: relative;
+		-webkit-user-select: none;
+		user-select: none;
+		-webkit-touch-callout: none;
 		max-width: 820px;
 		margin: 0 auto;
 		padding: 1rem 1.25rem 2.5rem;
