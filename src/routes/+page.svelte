@@ -2,8 +2,10 @@
 	import { onMount } from 'svelte';
 	import { enhance } from '$app/forms';
 	import {
+		COUNT_PRESETS,
 		DEFAULT_OPTIONS,
 		RETRY_PRESETS,
+		isDraw,
 		optionsQuery,
 		readOptions,
 		type PlayOptions,
@@ -73,6 +75,7 @@
 		<ul class="grid">
 			{#each quizzes as quiz (quiz.slug)}
 				{@const o = get(quiz.slug)}
+				{@const draw = isDraw(o, quiz.count)}
 				<li class="tile">
 					<div class="info">
 						<span class="title">{quiz.title}</span>
@@ -85,7 +88,11 @@
 							})}
 						</span>
 						<span class="meta">
-							{o.ordered ? 'In order' : 'Shuffled'} · {RETRY_PRESETS[o.retry].label} retries
+							{draw
+								? `${o.count} random`
+								: o.ordered
+									? 'In order'
+									: 'Shuffled'} · {RETRY_PRESETS[o.retry].label} retries
 						</span>
 					</div>
 					<div class="modes">
@@ -102,12 +109,50 @@
 					</div>
 					{#if openSlug === quiz.slug}
 						<div class="options">
+							<span class="label">Length</span>
+							<div class="seg-group wrap">
+								<button class:sel={!draw} onclick={() => set(quiz.slug, { count: 0 })}>
+									All {quiz.count}
+								</button>
+								{#each COUNT_PRESETS.filter((n) => n < quiz.count) as n (n)}
+									<button class:sel={o.count === n} onclick={() => set(quiz.slug, { count: n })}>
+										{n}
+									</button>
+								{/each}
+								<input
+									class="count-input"
+									class:sel={draw && !COUNT_PRESETS.includes(o.count)}
+									type="number"
+									inputmode="numeric"
+									min="1"
+									max={quiz.count - 1}
+									placeholder="Other"
+									aria-label="Custom number of questions"
+									value={draw && !COUNT_PRESETS.includes(o.count) ? o.count : ''}
+									onchange={(e) => {
+										const n = Math.floor(Number(e.currentTarget.value));
+										set(quiz.slug, { count: n > 0 && n < quiz.count ? n : 0 });
+									}}
+								/>
+							</div>
+							{#if draw}
+								<span class="hint">{o.count} random questions, different each time</span>
+							{/if}
+
 							<span class="label">Order</span>
-							<div class="seg-group">
-								<button class:sel={!o.ordered} onclick={() => set(quiz.slug, { ordered: false })}>
+							<div class="seg-group" class:locked={draw}>
+								<button
+									class:sel={draw || !o.ordered}
+									disabled={draw}
+									onclick={() => set(quiz.slug, { ordered: false })}
+								>
 									Shuffled
 								</button>
-								<button class:sel={o.ordered} onclick={() => set(quiz.slug, { ordered: true })}>
+								<button
+									class:sel={!draw && o.ordered}
+									disabled={draw}
+									onclick={() => set(quiz.slug, { ordered: true })}
+								>
 									In order
 								</button>
 							</div>
@@ -263,6 +308,29 @@
 	.seg-group button.sel {
 		background: var(--card);
 		color: var(--ink);
+		box-shadow: 0 1px 3px rgb(30 30 50 / 0.12);
+	}
+
+	.seg-group.locked {
+		opacity: 0.55;
+	}
+
+	.count-input {
+		flex: 0 1 4.2rem;
+		min-width: 3.5rem;
+		min-height: 40px;
+		border: none;
+		border-radius: 9px;
+		background: transparent;
+		text-align: center;
+		font: inherit;
+		font-size: 0.92rem;
+		font-weight: 550;
+		color: var(--ink);
+	}
+
+	.count-input.sel {
+		background: var(--card);
 		box-shadow: 0 1px 3px rgb(30 30 50 / 0.12);
 	}
 

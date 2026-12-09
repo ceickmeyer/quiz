@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { shuffle, shuffledChoiceOrder, type Quiz } from '$lib/parser';
-	import { DEFAULT_OPTIONS, RETRY_PRESETS, type PlayOptions } from '$lib/options';
+	import { DEFAULT_OPTIONS, RETRY_PRESETS, isDraw, type PlayOptions } from '$lib/options';
 	import { renderMath } from '$lib/math';
 	import Ink from '$lib/Ink.svelte';
 	import {
@@ -23,7 +23,8 @@
 	// Ignore choice taps briefly when a new card appears, so a stray double-tap
 	// from the previous question doesn't land on the next one.
 	const INPUT_LOCK_MS = 400;
-	const ordered = $derived(options.ordered);
+	const drawing = $derived(isDraw(options, quiz.questions.length));
+	const ordered = $derived(options.ordered && !drawing);
 	// Expanding-retrieval ladder for missed questions, e.g. [3, 8]: after a miss, show it
 	// again after 3 other cards; once it's right there, once more after 8; then it's done.
 	// Missing it again at any point drops it back to the first step.
@@ -64,8 +65,14 @@
 	onMount(() => {
 		soundOn = localStorage.getItem('quiz-sound') !== 'off';
 		setSound(soundOn);
-		start(quiz.questions.map((_, i) => i));
+		start(fullRound());
 	});
+
+	/** Every question, or a fresh random draw of `options.count` of them. */
+	function fullRound(): number[] {
+		const all = quiz.questions.map((_, i) => i);
+		return drawing ? shuffle(all).slice(0, options.count) : all;
+	}
 
 	function start(indices: number[]) {
 		clearTimer();
@@ -193,7 +200,11 @@
 			{#if toRetry}<span><i class="dot bad"></i>{toRetry} to retry</span>{/if}
 			{#if pending}<span><i class="dot"></i>{pending} not asked</span>{/if}
 		</span>
-		<span>{ordered ? 'In order' : 'Shuffled'} · {RETRY_PRESETS[options.retry].label} retries</span>
+		<span
+			>{drawing ? `${options.count} of ${quiz.questions.length}` : ordered ? 'In order' : 'Shuffled'} · {RETRY_PRESETS[
+				options.retry
+			].label} retries</span
+		>
 	</div>
 
 	{#if done}
@@ -241,9 +252,9 @@
 				{/if}
 				<button
 					class="btn {missed.length ? 'btn-ghost' : 'btn-primary'}"
-					onclick={() => start(quiz.questions.map((_, i) => i))}
+					onclick={() => start(fullRound())}
 				>
-					Start over
+					{drawing ? `New ${options.count}` : 'Start over'}
 				</button>
 				<a class="btn btn-ghost" href={backHref}>All quizzes</a>
 			</div>
